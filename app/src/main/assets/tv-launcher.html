@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Apple TV — tvOS Launcher</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
+      margin: 0;
+      overflow-x: hidden;
+      background-color: #09090b;
+      color: #f8fafc;
+      user-select: none;
+    }
+    .tvos-glass {
+      background: rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(28px) saturate(160%);
+      -webkit-backdrop-filter: blur(28px) saturate(160%);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+    }
+    .focusable {
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease, border-color 0.24s ease, filter 0.24s ease;
+      outline: none;
+    }
+    .focusable:focus,
+    .focusable.tv-focused {
+      transform: scale(1.06);
+      box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.95), 0 24px 48px -12px rgba(0, 0, 0, 0.85);
+      z-index: 10;
+    }
+    .tvos-tile {
+      position: relative;
+      overflow: hidden;
+    }
+    .tvos-tile::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(155deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.03) 42%, transparent 60%);
+      pointer-events: none;
+    }
+    .tvos-tile:focus,
+    .tvos-tile.tv-focused {
+      transform: scale(1.09) translateY(-4px);
+      box-shadow: 0 0 0 3.5px rgba(255, 255, 255, 0.96), 0 28px 50px -10px rgba(0, 0, 0, 0.9);
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes aerialDrift {
+      0% { transform: scale(1.05) translate(0, 0); }
+      50% { transform: scale(1.12) translate(-2%, -1.5%); }
+      100% { transform: scale(1.05) translate(0, 0); }
+    }
+    .animate-aerial { animation: aerialDrift 22s ease-in-out infinite; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-in { animation: fadeIn 0.22s ease-out forwards; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col relative">
+  <!-- Dynamic tvOS Wallpaper -->
+  <div id="bg-layer" class="fixed inset-0 -z-10 transition-all duration-700" style="background: radial-gradient(ellipse 80% 60% at 70% 15%, rgba(56, 189, 248, 0.25), transparent 65%), radial-gradient(ellipse 65% 55% at 20% 85%, rgba(168, 85, 247, 0.20), transparent 60%), linear-gradient(180deg, #111827 0%, #09090b 100%);"></div>
+
+  <!-- Top Status Bar (tvOS Control Center style) -->
+  <header class="w-full px-6 sm:px-12 pt-5 pb-3 flex flex-wrap items-center justify-between gap-3 z-20">
+    <div class="flex items-center gap-3">
+      <div class="flex items-center gap-2 px-3 py-1.5 rounded-full tvos-glass text-xs font-semibold tracking-tight text-white">
+        <i data-lucide="tv" class="w-3.5 h-3.5 text-white"></i>
+        <span>Apple TV</span>
+      </div>
+      <div id="clock-display" class="text-lg sm:text-xl font-semibold tabular-nums tracking-tight text-white">20:49</div>
+      <div id="date-display" class="hidden sm:block text-xs font-medium uppercase tracking-wider text-white/55">ŞƏNBƏ, 12 DEKABR</div>
+    </div>
+
+    <!-- Right Pill Controls -->
+    <div class="flex flex-wrap items-center gap-2">
+      <button id="btn-inputs" class="focusable px-3.5 py-1.5 rounded-full tvos-glass hover:bg-white/20 text-xs font-medium text-white flex items-center gap-1.5">
+        <i data-lucide="hdmi-port" class="w-3.5 h-3.5 text-white/80"></i>
+        <span id="active-input-label">HDMI</span>
+      </button>
+
+      <div id="network-pill" class="px-3.5 py-1.5 rounded-full tvos-glass text-xs font-medium text-white flex items-center gap-1.5">
+        <i data-lucide="wifi" class="w-3.5 h-3.5 text-emerald-400"></i>
+        <span id="network-label">Ev_5G</span>
+      </div>
+
+      <button id="btn-aerial" title="Ekran Qoruyucu" class="focusable px-3 py-1.5 rounded-full tvos-glass hover:bg-white/20 text-xs font-medium text-white flex items-center gap-1.5">
+        <i data-lucide="sparkles" class="w-3.5 h-3.5 text-sky-300"></i>
+        <span id="aerial-label" class="hidden sm:inline">Aerial</span>
+      </button>
+
+      <button id="btn-remote-toggle" title="Ekran Pultu" class="focusable px-3 py-1.5 rounded-full tvos-glass hover:bg-white/20 text-xs font-medium text-white flex items-center gap-1.5">
+        <i data-lucide="gamepad-2" class="w-3.5 h-3.5 text-white/80"></i>
+        <span id="remote-label" class="hidden sm:inline">Pult</span>
+      </button>
+
+      <button id="btn-settings" class="focusable px-3.5 py-1.5 rounded-full tvos-glass hover:bg-white/20 text-xs font-medium text-white flex items-center gap-1.5">
+        <i data-lucide="settings" class="w-3.5 h-3.5 text-white/80"></i>
+        <span id="settings-label">Ayarlar</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main tvOS Layout -->
+  <main id="main-content" class="flex-1 w-full max-w-7xl mx-auto px-6 sm:px-12 pb-14 space-y-8">
+    <!-- Rendered Dynamically -->
+  </main>
+
+  <!-- Floating Apple TV Siri Remote -->
+  <div id="virtual-remote" class="hidden fixed bottom-6 right-6 z-40 w-44 rounded-[2rem] bg-zinc-900/95 border border-white/20 shadow-2xl backdrop-blur-2xl p-4 flex flex-col items-center gap-3">
+    <div class="w-full flex items-center justify-between text-[11px] text-white/50 px-1">
+      <span class="font-semibold tracking-wider uppercase">Apple Remote</span>
+      <button id="close-remote" class="hover:text-white p-1"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+    </div>
+    <!-- Clickpad Ring -->
+    <div class="w-32 h-32 rounded-full bg-zinc-800/90 border border-white/15 relative flex items-center justify-center shadow-inner">
+      <button data-key="ArrowUp" class="remote-btn absolute top-1.5 left-1/2 -translate-x-1/2 p-1.5 text-white/75 hover:text-white"><i data-lucide="chevron-up" class="w-4 h-4"></i></button>
+      <button data-key="ArrowDown" class="remote-btn absolute bottom-1.5 left-1/2 -translate-x-1/2 p-1.5 text-white/75 hover:text-white"><i data-lucide="chevron-down" class="w-4 h-4"></i></button>
+      <button data-key="ArrowLeft" class="remote-btn absolute left-1.5 top-1/2 -translate-y-1/2 p-1.5 text-white/75 hover:text-white"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
+      <button data-key="ArrowRight" class="remote-btn absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 text-white/75 hover:text-white"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+      <button data-key="Enter" class="remote-btn w-12 h-12 rounded-full bg-zinc-700 hover:bg-white hover:text-black text-white font-bold text-xs flex items-center justify-center shadow-md transition-colors">OK</button>
+    </div>
+    <div class="flex items-center justify-between w-full gap-2">
+      <button id="remote-back" class="flex-1 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-medium flex items-center justify-center gap-1">
+        <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i> Back
+      </button>
+      <button id="remote-home" class="flex-1 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-medium flex items-center justify-center gap-1">
+        <i data-lucide="tv" class="w-3.5 h-3.5"></i> TV
+      </button>
+    </div>
+  </div>
+
+  <!-- Aerial Screensaver Overlay -->
+  <div id="aerial-overlay" class="hidden fixed inset-0 z-50 bg-black flex flex-col justify-between p-10 sm:p-16 cursor-pointer">
+    <div class="fixed inset-0 -z-10 animate-aerial" style="background: radial-gradient(circle at 30% 40%, rgba(14, 165, 233, 0.35), transparent 55%), radial-gradient(circle at 75% 65%, rgba(244, 63, 94, 0.25), transparent 55%), linear-gradient(135deg, #020617 0%, #0f172a 50%, #09090b 100%);"></div>
+    <div class="text-xs uppercase tracking-[0.25em] text-white/50">tvOS Aerial • Xəzər Sahili, Bakı</div>
+    <div class="space-y-1">
+      <div id="aerial-clock" class="text-6xl sm:text-8xl font-extralight tracking-tight text-white tabular-nums">20:49</div>
+      <div id="aerial-date" class="text-sm sm:text-base uppercase tracking-widest text-white/60">ŞƏNBƏ, 12 DEKABR</div>
+      <div class="text-xs text-white/40 pt-3">Çıxmaq üçün klikləyin və ya Esc basın</div>
+    </div>
+  </div>
+
+  <!-- Modal Overlay -->
+  <div id="modal-overlay" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-xl flex items-center justify-center p-4">
+    <div id="modal-box" class="w-full max-w-lg rounded-[2rem] bg-zinc-900/95 border border-white/15 shadow-2xl overflow-hidden animate-fade-in"></div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-white text-black text-xs font-semibold shadow-xl"></div>
+
+  <script>
+    const THEMES = {
+      tvosSonoma: {
+        name: 'tvOS Sonoma',
+        bg: 'radial-gradient(ellipse 80% 60% at 70% 15%, rgba(56, 189, 248, 0.25), transparent 65%), radial-gradient(ellipse 65% 55% at 20% 85%, rgba(168, 85, 247, 0.20), transparent 60%), linear-gradient(180deg, #111827 0%, #09090b 100%)'
+      },
+      appleRed: {
+        name: 'Kino Qırmızısı',
+        bg: 'radial-gradient(ellipse 75% 55% at 65% 20%, rgba(185, 28, 28, 0.34), transparent 65%), radial-gradient(ellipse 60% 50% at 20% 80%, rgba(124, 45, 18, 0.22), transparent 60%), linear-gradient(180deg, #0b0608 0%, #050507 100%)'
+      },
+      tvosLight: {
+        name: 'Gümüşü Şüşə',
+        bg: 'radial-gradient(ellipse 80% 60% at 50% 10%, rgba(148, 163, 184, 0.32), transparent 65%), linear-gradient(180deg, #1e293b 0%, #0f172a 100%)'
+      },
+      pureBlack: {
+        name: 'Saf Qara (OLED)',
+        bg: 'linear-gradient(180deg, #000000 0%, #050505 100%)'
+      }
+    };
+
+    const INPUTS = [
+      { id: 'DTV', label: 'DTV', icon: 'tv' },
+      { id: 'ATV', label: 'ATV', icon: 'radio' },
+      { id: 'CVBS', label: 'CVBS', icon: 'cable' },
+      { id: 'HDMI', label: 'HDMI', icon: 'hdmi-port' },
+      { id: 'HDMI 2', label: 'HDMI 2', icon: 'hdmi-port' },
+      { id: 'USB', label: 'USB', icon: 'usb' }
+    ];
+
+    const DEFAULT_APPS = [
+      { id: 'appletv', name: 'Apple TV+', bg: 'linear-gradient(135deg, #18181b, #09090b)', text: '#ffffff', style: 'appletv', label: 'tv+', packageName: 'com.apple.atve.androidtv.appletv', dock: true },
+      { id: 'netflix', name: 'Netflix', bg: 'linear-gradient(135deg, #e50914, #991b1b)', text: '#ffffff', style: 'wordmark', label: 'NETFLIX', packageName: 'com.netflix.ninja', dock: true },
+      { id: 'youtube', name: 'YouTube', bg: '#ffffff', text: '#111111', style: 'youtube', label: 'YouTube', packageName: 'com.google.android.youtube.tv', dock: true },
+      { id: 'prime', name: 'Prime Video', bg: 'linear-gradient(135deg, #00a8e1, #0369a1)', text: '#ffffff', style: 'wordmark', label: 'prime video', packageName: 'com.amazon.amazonvideo.livingroom', dock: true },
+      { id: 'spotify', name: 'Spotify', bg: 'linear-gradient(135deg, #1db954, #15803d)', text: '#050505', style: 'icon', icon: 'music', label: 'Spotify', packageName: 'com.spotify.tv.android', dock: true },
+      { id: 'iptv', name: 'Canlı TV', bg: 'linear-gradient(135deg, #2563eb, #1d4ed8)', text: '#ffffff', style: 'icon', icon: 'tv', label: 'Canlı TV', packageName: 'az.iptv.player', dock: false },
+      { id: 'photos', name: 'Fotolar', bg: 'linear-gradient(135deg, #f43f5e, #f59e0b)', text: '#ffffff', style: 'icon', icon: 'image', label: 'Fotolar', packageName: 'com.apple.tv.photos', dock: false },
+      { id: 'music', name: 'Apple Music', bg: 'linear-gradient(135deg, #fa233b, #fb5c74)', text: '#ffffff', style: 'icon', icon: 'disc-3', label: 'Music', packageName: 'com.apple.android.music.tv', dock: false },
+      { id: 'arcade', name: 'Arcade', bg: 'linear-gradient(135deg, #6366f1, #4f46e5)', text: '#ffffff', style: 'icon', icon: 'gamepad-2', label: 'Arcade', packageName: 'com.apple.tv.arcade', dock: false },
+      { id: 'files', name: 'USB Media', bg: 'linear-gradient(135deg, #334155, #1e293b)', text: '#ffffff', style: 'icon', icon: 'folder', label: 'USB Media', packageName: 'com.android.tv.files', dock: false }
+    ];
+
+    const I18N = {
+      az: {
+        days: ['BAZAR', 'BAZAR ERTƏSİ', 'ÇƏRŞƏNBƏ AXŞAMI', 'ÇƏRŞƏNBƏ', 'CÜMƏ AXŞAMI', 'CÜMƏ', 'ŞƏNBƏ'],
+        months: ['YANVAR', 'FEVRAL', 'MART', 'APREL', 'MAY', 'İYUN', 'İYUL', 'AVQUST', 'SENTYABR', 'OKTYABR', 'NOYABR', 'DEKABR'],
+        remote: 'Pult', settings: 'Ayarlar', aerial: 'Aerial', add: 'Tətbiq əlavə et',
+        topShelfTag: 'APPLE TV+ ORİJİNAL',
+        topShelfTitle: 'Severance • Yeni Mövsüm',
+        topShelfDesc: 'tvOS təmiz interfeys: sıfır reklam, yalnız sevdiyiniz tətbiqlər və 4K Dolby Vision.',
+        watchNow: 'İzlə',
+        allApps: 'Bütün Tətbiqlər',
+        settingsTitle: 'tvOS Ayarları', themeTitle: 'Görünüş və Fon',
+        netTitle: 'Şəbəkə və Bağlantı', wifi: 'Wi-Fi', bluetooth: 'Bluetooth', ethernet: 'Ethernet (LAN)',
+        on: 'Açıq', off: 'Bağlı', connected: 'Bağlıdır', disconnected: 'Qoşulmayıb',
+        dateTitle: 'Tarix və Saat', autoDate: 'Avtomatik tarix', manualDate: 'Tarix seçimi',
+        clockFmt: 'Saat Formatı', langTitle: 'Sistem Dili', sound: 'tvOS Klik Səsləri'
+      },
+      tr: {
+        days: ['PAZAR', 'PAZARTESİ', 'SALI', 'ÇARŞAMBA', 'PERŞEMBE', 'CUMA', 'CUMARTESİ'],
+        months: ['OCAK', 'ŞUBAT', 'MART', 'NİSAN', 'MAYIS', 'HAZİRAN', 'TEMMUZ', 'AĞUSTOS', 'EYLÜL', 'EKİM', 'KASIM', 'ARALIK'],
+        remote: 'Kumanda', settings: 'Ayarlar', aerial: 'Aerial', add: 'Uygulama Ekle',
+        topShelfTag: 'APPLE TV+ ORİJİNAL',
+        topShelfTitle: 'Severance • Yeni Sezon',
+        topShelfDesc: 'tvOS sade arayüz: sıfır reklam, yalnızca sevdiğiniz uygulamalar ve 4K Dolby Vision.',
+        watchNow: 'İzle',
+        allApps: 'Tüm Uygulamalar',
+        settingsTitle: 'tvOS Ayarları', themeTitle: 'Görünüm ve Arka Plan',
+        netTitle: 'Ağ ve Bağlantı', wifi: 'Wi-Fi', bluetooth: 'Bluetooth', ethernet: 'Ethernet (LAN)',
+        on: 'Açık', off: 'Kapalı', connected: 'Bağlı', disconnected: 'Bağlı değil',
+        dateTitle: 'Tarih ve Saat', autoDate: 'Otomatik tarih', manualDate: 'Tarih seçimi',
+        clockFmt: 'Saat Biçimi', langTitle: 'Sistem Dili', sound: 'tvOS Gezinme Sesleri'
+      },
+      en: {
+        days: ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'],
+        months: ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'],
+        remote: 'Remote', settings: 'Settings', aerial: 'Aerial', add: 'Add App',
+        topShelfTag: 'APPLE TV+ ORIGINAL',
+        topShelfTitle: 'Severance • New Season',
+        topShelfDesc: 'Clean tvOS experience: zero ads, just your favorite apps in 4K Dolby Vision.',
+        watchNow: 'Watch Now',
+        allApps: 'All Apps',
+        settingsTitle: 'tvOS Settings', themeTitle: 'Appearance',
+        netTitle: 'Network & Devices', wifi: 'Wi-Fi', bluetooth: 'Bluetooth', ethernet: 'Ethernet (LAN)',
+        on: 'On', off: 'Off', connected: 'Connected', disconnected: 'Disconnected',
+        dateTitle: 'Date & Time', autoDate: 'Set Automatically', manualDate: 'Custom Date',
+        clockFmt: 'Time Format', langTitle: 'Language', sound: 'Navigation Sounds'
+      },
+      ru: {
+        days: ['ВОСКРЕСЕНЬЕ', 'ПОНЕДЕЛЬНИК', 'ВТОРНИК', 'СРЕДА', 'ЧЕТВЕРГ', 'ПЯТНИЦА', 'СУББОТА'],
+        months: ['ЯНВАРЯ', 'ФЕВРАЛЯ', 'МАРТА', 'АПРЕЛЯ', 'МАЯ', 'ИЮНЯ', 'ИЮЛЯ', 'АВГУСТА', 'СЕНТЯБРЯ', 'ОКТЯБРЯ', 'НОЯБРЯ', 'ДЕКАБРЯ'],
+        remote: 'Пульт', settings: 'Настройки', aerial: 'Заставка', add: 'Добавить',
+        topShelfTag: 'APPLE TV+ ОРИГИНАЛ',
+        topShelfTitle: 'Разделение • Новый сезон',
+        topShelfDesc: 'Чистый интерфейс tvOS: без рекламы, только ваши приложения в 4K Dolby Vision.',
+        watchNow: 'Смотреть',
+        allApps: 'Все приложения',
+        settingsTitle: 'Настройки tvOS', themeTitle: 'Оформление',
+        netTitle: 'Сеть и устройства', wifi: 'Wi-Fi', bluetooth: 'Bluetooth', ethernet: 'Ethernet (LAN)',
+        on: 'Вкл', off: 'Выкл', connected: 'Подключено', disconnected: 'Не подключено',
+        dateTitle: 'Дата и время', autoDate: 'Автоматически', manualDate: 'Выбор даты',
+        clockFmt: 'Формат времени', langTitle: 'Язык системы', sound: 'Звуки навигации'
+      }
+    };
+
+    let state = {
+      apps: [...DEFAULT_APPS],
+      theme: 'tvosSonoma',
+      soundEnabled: true,
+      clock24h: true,
+      remoteVisible: false,
+      activeInput: 'HDMI',
+      wifiEnabled: true,
+      wifiNetwork: 'Ev_5G',
+      bluetoothEnabled: true,
+      ethernetConnected: false,
+      autoDate: true,
+      customDate: new Date().toISOString().slice(0, 10),
+      lang: 'az'
+    };
+
+    try {
+      const saved = localStorage.getItem('apple_tvos_launcher_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        state = { ...state, ...parsed };
+        if (!INPUTS.some(i => i.id === state.activeInput)) state.activeInput = 'HDMI';
+      }
+    } catch (e) {}
+
+    function saveState() {
+      try {
+        localStorage.setItem('apple_tvos_launcher_v1', JSON.stringify({
+          apps: state.apps,
+          theme: state.theme,
+          soundEnabled: state.soundEnabled,
+          clock24h: state.clock24h,
+          activeInput: state.activeInput,
+          wifiEnabled: state.wifiEnabled,
+          wifiNetwork: state.wifiNetwork,
+          bluetoothEnabled: state.bluetoothEnabled,
+          ethernetConnected: state.ethernetConnected,
+          autoDate: state.autoDate,
+          customDate: state.customDate,
+          lang: state.lang
+        }));
+      } catch (e) {}
+    }
+
+    function t() { return I18N[state.lang] || I18N.az; }
+
+    // ---------- Sound ----------
+    let audioCtx = null;
+    function playBeep(freq = 500, duration = 0.025) {
+      if (!state.soundEnabled) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(0.04, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+      } catch (e) {}
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 2200);
+    }
+
+    // ---------- Clock & Date ----------
+    function updateClock() {
+      const tr = t();
+      const now = new Date();
+      let h = now.getHours();
+      const m = String(now.getMinutes()).padStart(2, '0');
+      let suffix = '';
+      if (!state.clock24h) {
+        suffix = h >= 12 ? ' PM' : ' AM';
+        h = h % 12 || 12;
+      }
+      const timeStr = `${String(h).padStart(2, '0')}:${m}${suffix}`;
+      const dateObj = (!state.autoDate && state.customDate) ? new Date(state.customDate + 'T12:00:00') : now;
+      const validDate = isNaN(dateObj.getTime()) ? now : dateObj;
+      const dateStr = `${tr.days[validDate.getDay()]}, ${validDate.getDate()} ${tr.months[validDate.getMonth()]}`;
+
+      document.getElementById('clock-display').textContent = timeStr;
+      document.getElementById('date-display').textContent = dateStr;
+      document.getElementById('aerial-clock').textContent = timeStr;
+      document.getElementById('aerial-date').textContent = dateStr;
+    }
+    updateClock();
+    setInterval(updateClock, 10000);
+
+    function applyTheme() {
+      const th = THEMES[state.theme] || THEMES.tvosSonoma;
+      const tr = t();
+      document.getElementById('bg-layer').style.background = th.bg;
+      document.getElementById('active-input-label').textContent = state.activeInput;
+      document.getElementById('remote-label').textContent = tr.remote;
+      document.getElementById('settings-label').textContent = tr.settings;
+      document.getElementById('aerial-label').textContent = tr.aerial;
+
+      const netPill = document.getElementById('network-pill');
+      if (netPill) {
+        if (state.ethernetConnected) {
+          netPill.innerHTML = `<i data-lucide="cable" class="w-3.5 h-3.5 text-sky-400"></i><span id="network-label">LAN</span>`;
+        } else if (state.wifiEnabled) {
+          netPill.innerHTML = `<i data-lucide="wifi" class="w-3.5 h-3.5 text-emerald-400"></i><span id="network-label">${state.wifiNetwork || '5G'}</span>`;
+        } else {
+          netPill.innerHTML = `<i data-lucide="wifi-off" class="w-3.5 h-3.5 text-rose-400"></i><span id="network-label">${tr.off}</span>`;
+        }
+        lucide.createIcons();
+      }
+    }
+
+    function renderTileVisual(app) {
+      if (app.style === 'appletv') {
+        return `<div class="flex items-center gap-1.5"><i data-lucide="tv" class="w-6 h-6"></i><span class="text-2xl sm:text-3xl font-bold tracking-tight">tv+</span></div>`;
+      }
+      if (app.style === 'wordmark') {
+        return `<span class="text-xl sm:text-2xl font-extrabold tracking-tight">${app.label}</span>`;
+      }
+      if (app.style === 'youtube') {
+        return `
+          <div class="flex items-center gap-2">
+            <span class="w-8 h-6 rounded-md bg-red-600 flex items-center justify-center text-white">
+              <i data-lucide="play" class="w-3.5 h-3.5 fill-current"></i>
+            </span>
+            <span class="text-xl font-bold tracking-tight text-zinc-900">YouTube</span>
+          </div>
+        `;
+      }
+      return `
+        <div class="flex flex-col items-center gap-1.5">
+          <i data-lucide="${app.icon || 'app-window'}" class="w-7 h-7"></i>
+          <span class="text-sm font-semibold tracking-tight">${app.label || app.name}</span>
+        </div>
+      `;
+    }
+
+    function render() {
+      applyTheme();
+      const tr = t();
+      const main = document.getElementById('main-content');
+      const dockApps = state.apps.slice(0, 5);
+      const gridApps = state.apps.slice(5);
+
+      main.innerHTML = `
+        <!-- tvOS Top Shelf + Dock Container -->
+        <section class="relative rounded-[2.25rem] overflow-hidden tvos-glass shadow-2xl animate-fade-in">
+          <!-- Top Shelf Showcase -->
+          <div class="px-7 sm:px-10 pt-8 pb-6 bg-gradient-to-r from-black/55 via-black/30 to-transparent flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div class="space-y-2 max-w-xl">
+              <div class="text-[11px] font-bold tracking-[0.2em] uppercase text-sky-300">${tr.topShelfTag}</div>
+              <h1 class="text-2xl sm:text-4xl font-bold tracking-tight text-white">${tr.topShelfTitle}</h1>
+              <p class="text-xs sm:text-sm text-white/75 leading-relaxed">${tr.topShelfDesc}</p>
+            </div>
+            <button id="btn-top-watch" class="focusable shrink-0 px-6 py-2.5 rounded-full bg-white text-black font-semibold text-sm flex items-center gap-2 hover:bg-white/90">
+              <i data-lucide="play" class="w-4 h-4 fill-current"></i> ${tr.watchNow}
+            </button>
+          </div>
+
+          <!-- Frosted tvOS Top Dock (5 Icons) -->
+          <div class="px-6 sm:px-10 py-6 bg-white/10 border-t border-white/15">
+            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 sm:gap-5">
+              ${dockApps.map(app => `
+                <div class="flex flex-col items-center gap-2">
+                  <button
+                    data-app-id="${app.id}"
+                    class="tvos-tile focusable w-full aspect-[16/10] rounded-2xl flex items-center justify-center p-3 shadow-lg border border-white/20 cursor-pointer"
+                    style="background: ${app.bg}; color: ${app.text};"
+                  >
+                    ${renderTileVisual(app)}
+                  </button>
+                  <span class="text-xs font-medium text-white/85">${app.name}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </section>
+
+        <!-- Below the Dock: All Apps Grid -->
+        <section class="space-y-4">
+          <div class="flex items-center justify-between px-1">
+            <h2 class="text-base sm:text-lg font-semibold text-white/90 tracking-tight">${tr.allApps}</h2>
+            <button id="btn-add-app" class="focusable px-3.5 py-1.5 rounded-full tvos-glass hover:bg-white/20 text-xs font-medium text-white flex items-center gap-1.5">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i> ${tr.add}
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 sm:gap-5">
+            ${gridApps.map(app => `
+              <div class="flex flex-col items-center gap-2">
+                <button
+                  data-app-id="${app.id}"
+                  class="tvos-tile focusable w-full aspect-[16/10] rounded-2xl flex items-center justify-center p-3 shadow-lg border border-white/15 cursor-pointer"
+                  style="background: ${app.bg}; color: ${app.text};"
+                >
+                  ${renderTileVisual(app)}
+                </button>
+                <span class="text-xs font-medium text-white/75">${app.name}</span>
+              </div>
+            `).join('')}
+          </div>
+        </section>
+      `;
+
+      lucide.createIcons();
+
+      document.getElementById('btn-top-watch').addEventListener('click', () => {
+        playBeep(620);
+        openAppModal(state.apps[0]);
+      });
+
+      document.getElementById('btn-add-app').addEventListener('click', () => {
+        playBeep(540);
+        openAddAppModal();
+      });
+
+      main.querySelectorAll('[data-app-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          playBeep(620);
+          const app = state.apps.find(a => a.id === btn.dataset.appId);
+          if (!app) return;
+          if (window.AndroidBridge && app.packageName) {
+            window.AndroidBridge.launchApp(app.packageName);
+          } else {
+            openAppModal(app);
+          }
+        });
+      });
+    }
+
+    // ---------- Modals ----------
+    function openModal(html) {
+      const overlay = document.getElementById('modal-overlay');
+      const box = document.getElementById('modal-box');
+      box.innerHTML = html;
+      overlay.classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeModal() {
+      document.getElementById('modal-overlay').classList.add('hidden');
+      document.getElementById('modal-box').innerHTML = '';
+    }
+
+    function openAppModal(app) {
+      openModal(`
+        <div class="p-6 space-y-5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-3.5">
+              <div class="w-16 h-11 rounded-xl flex items-center justify-center border border-white/15 font-bold text-xs" style="background: ${app.bg}; color: ${app.text};">
+                ${app.name.slice(0, 3).toUpperCase()}
+              </div>
+              <div>
+                <h3 class="text-xl font-bold text-white">${app.name}</h3>
+                <p class="text-xs text-white/50 font-mono">${app.packageName}</p>
+              </div>
+            </div>
+            <button id="modal-close-btn" class="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+          <div class="p-4 rounded-2xl bg-white/5 border border-white/10 text-sm text-white/80 leading-relaxed">
+            <strong>${app.name}</strong> tvOS rejimində açılır. Real Android TV cihazında bu kart <code class="text-sky-300">${app.packageName}</code> paketini işə salır.
+          </div>
+          <div class="flex items-center justify-between pt-1">
+            ${state.apps.length > 5 ? `<button id="modal-remove-app" class="px-4 py-2 rounded-full bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-semibold">Sil</button>` : '<div></div>'}
+            <button id="modal-ok-btn" class="px-5 py-2 rounded-full bg-white text-black font-bold text-xs">Bağla</button>
+          </div>
+        </div>
+      `);
+      document.getElementById('modal-close-btn').addEventListener('click', closeModal);
+      document.getElementById('modal-ok-btn').addEventListener('click', closeModal);
+      const rmBtn = document.getElementById('modal-remove-app');
+      if (rmBtn) {
+        rmBtn.addEventListener('click', () => {
+          state.apps = state.apps.filter(a => a.id !== app.id);
+          saveState();
+          closeModal();
+          showToast(`${app.name} silindi`);
+          render();
+        });
+      }
+    }
+
+    function openInputsModal() {
+      openModal(`
+        <div class="p-6 space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="text-lg font-bold text-white">Giriş Mənbəyi</h3>
+            <button id="modal-close-btn" class="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            ${INPUTS.map(inp => `
+              <button data-select-input="${inp.id}" class="p-3.5 rounded-2xl flex items-center justify-between text-left transition-colors ${state.activeInput === inp.id ? 'bg-white text-black font-bold' : 'bg-white/5 hover:bg-white/15 text-white'}">
+                <span class="text-sm flex items-center gap-2"><i data-lucide="${inp.icon}" class="w-4 h-4"></i> ${inp.label}</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      `);
+      document.getElementById('modal-close-btn').addEventListener('click', closeModal);
+      document.querySelectorAll('[data-select-input]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          playBeep(560);
+          state.activeInput = btn.dataset.selectInput;
+          saveState();
+          applyTheme();
+          closeModal();
+          showToast(`${state.activeInput}`);
+        });
+      });
+    }
+
+    function openSettingsModal() {
+      const tr = t();
+      openModal(`
+        <div class="p-6 space-y-5 max-h-[85vh] overflow-y-auto no-scrollbar">
+          <div class="flex items-center justify-between sticky top-0 bg-zinc-900/95 pb-2 z-10 border-b border-white/10">
+            <h3 class="text-lg font-bold text-white">${tr.settingsTitle}</h3>
+            <button id="modal-close-btn" class="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+
+          <!-- Network & Connectivity -->
+          <div class="space-y-2.5">
+            <div class="text-xs font-semibold uppercase tracking-wider text-white/50">${tr.netTitle}</div>
+
+            <div class="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                  <i data-lucide="wifi" class="w-4 h-4 ${state.wifiEnabled ? 'text-emerald-400' : 'text-white/40'}"></i>
+                  <span class="text-sm font-medium text-white">${tr.wifi}</span>
+                </div>
+                <button id="toggle-wifi" class="px-3.5 py-1 rounded-full text-xs font-bold ${state.wifiEnabled ? 'bg-emerald-500 text-black' : 'bg-white/10 text-white/70'}">
+                  ${state.wifiEnabled ? tr.on : tr.off}
+                </button>
+              </div>
+              ${state.wifiEnabled ? `
+                <div class="flex items-center gap-2 pt-1">
+                  ${['Ev_5G', 'Fiber_TV', 'Qonaq_WiFi'].map(net => `
+                    <button data-wifi-net="${net}" class="px-2.5 py-1 rounded-lg text-[11px] font-medium ${state.wifiNetwork === net ? 'bg-white text-black font-bold' : 'bg-white/10 text-white/75 hover:bg-white/20'}">${net}</button>
+                  `).join('')}
+                </div>
+              ` : ''}
+            </div>
+
+            <div class="p-3.5 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between">
+              <div class="flex items-center gap-2.5">
+                <i data-lucide="bluetooth" class="w-4 h-4 ${state.bluetoothEnabled ? 'text-sky-400' : 'text-white/40'}"></i>
+                <div>
+                  <div class="text-sm font-medium text-white">${tr.bluetooth}</div>
+                  <div class="text-[11px] text-white/50">${state.bluetoothEnabled ? 'Apple Remote • AirPods' : tr.off}</div>
+                </div>
+              </div>
+              <button id="toggle-bt" class="px-3.5 py-1 rounded-full text-xs font-bold ${state.bluetoothEnabled ? 'bg-sky-400 text-black' : 'bg-white/10 text-white/70'}">
+                ${state.bluetoothEnabled ? tr.on : tr.off}
+              </button>
+            </div>
+
+            <div class="p-3.5 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between">
+              <div class="flex items-center gap-2.5">
+                <i data-lucide="cable" class="w-4 h-4 ${state.ethernetConnected ? 'text-sky-400' : 'text-white/40'}"></i>
+                <div>
+                  <div class="text-sm font-medium text-white">${tr.ethernet}</div>
+                  <div class="text-[11px] text-white/50">${state.ethernetConnected ? tr.connected + ' (1 Gbps)' : tr.disconnected}</div>
+                </div>
+              </div>
+              <button id="toggle-eth" class="px-3.5 py-1 rounded-full text-xs font-bold ${state.ethernetConnected ? 'bg-sky-400 text-black' : 'bg-white/10 text-white/70'}">
+                ${state.ethernetConnected ? tr.connected : tr.off}
+              </button>
+            </div>
+          </div>
+
+          <!-- Date & Time -->
+          <div class="space-y-3 border-t border-white/10 pt-4">
+            <div class="text-xs font-semibold uppercase tracking-wider text-white/50">${tr.dateTitle}</div>
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-medium text-white">${tr.autoDate}</span>
+              <button id="toggle-auto-date" class="px-3.5 py-1 rounded-full text-xs font-bold ${state.autoDate ? 'bg-emerald-500 text-black' : 'bg-white/10 text-white/70'}">
+                ${state.autoDate ? tr.on : tr.off}
+              </button>
+            </div>
+            ${!state.autoDate ? `
+              <div class="flex items-center justify-between">
+                <span class="text-sm font-medium text-white">${tr.manualDate}</span>
+                <input id="input-custom-date" type="date" value="${state.customDate}" class="px-3 py-1.5 rounded-xl bg-black/50 border border-white/15 text-xs text-white" />
+              </div>
+            ` : ''}
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-medium text-white">${tr.clockFmt}</span>
+              <button id="toggle-clock-setting" class="px-4 py-1.5 rounded-full text-xs font-bold bg-white/15 text-white">
+                ${state.clock24h ? '24 Saat' : '12 Saat'}
+              </button>
+            </div>
+          </div>
+
+          <!-- Language -->
+          <div class="space-y-2.5 border-t border-white/10 pt-4">
+            <div class="text-xs font-semibold uppercase tracking-wider text-white/50">${tr.langTitle}</div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              ${[
+                { code: 'az', label: 'Azərbaycan' },
+                { code: 'tr', label: 'Türkçe' },
+                { code: 'en', label: 'English' },
+                { code: 'ru', label: 'Русский' }
+              ].map(l => `
+                <button data-lang="${l.code}" class="py-2 px-3 rounded-xl text-xs font-semibold border transition-colors ${state.lang === l.code ? 'bg-white text-black border-white' : 'bg-white/5 text-white/80 border-white/10 hover:bg-white/15'}">${l.label}</button>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- Theme -->
+          <div class="space-y-2.5 border-t border-white/10 pt-4">
+            <div class="text-xs font-semibold uppercase tracking-wider text-white/50">${tr.themeTitle}</div>
+            <div class="grid grid-cols-2 gap-2.5">
+              ${Object.entries(THEMES).map(([key, th]) => `
+                <button data-theme="${key}" class="p-3 rounded-2xl border text-left transition-all ${state.theme === key ? 'border-white bg-white/15' : 'border-white/10 bg-white/5 hover:bg-white/10'}">
+                  <div class="h-6 w-full rounded-lg mb-1.5 border border-white/15" style="background: ${th.bg}"></div>
+                  <div class="text-xs font-semibold text-white">${th.name}</div>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- Sound -->
+          <div class="flex items-center justify-between border-t border-white/10 pt-4">
+            <span class="text-sm font-medium text-white">${tr.sound}</span>
+            <button id="toggle-sound-setting" class="px-4 py-1.5 rounded-full text-xs font-bold ${state.soundEnabled ? 'bg-emerald-500 text-black' : 'bg-white/10 text-white/70'}">
+              ${state.soundEnabled ? tr.on : tr.off}
+            </button>
+          </div>
+        </div>
+      `);
+
+      document.getElementById('modal-close-btn').addEventListener('click', closeModal);
+      document.getElementById('toggle-wifi').addEventListener('click', () => {
+        state.wifiEnabled = !state.wifiEnabled;
+        playBeep(520);
+        saveState();
+        applyTheme();
+        openSettingsModal();
+      });
+      document.querySelectorAll('[data-wifi-net]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.wifiNetwork = btn.dataset.wifiNet;
+          playBeep(560);
+          saveState();
+          applyTheme();
+          openSettingsModal();
+        });
+      });
+      document.getElementById('toggle-bt').addEventListener('click', () => {
+        state.bluetoothEnabled = !state.bluetoothEnabled;
+        playBeep(520);
+        saveState();
+        openSettingsModal();
+      });
+      document.getElementById('toggle-eth').addEventListener('click', () => {
+        state.ethernetConnected = !state.ethernetConnected;
+        playBeep(540);
+        saveState();
+        applyTheme();
+        openSettingsModal();
+      });
+      document.getElementById('toggle-auto-date').addEventListener('click', () => {
+        state.autoDate = !state.autoDate;
+        playBeep(520);
+        saveState();
+        updateClock();
+        openSettingsModal();
+      });
+      const dateInput = document.getElementById('input-custom-date');
+      if (dateInput) {
+        dateInput.addEventListener('change', (e) => {
+          state.customDate = e.target.value;
+          saveState();
+          updateClock();
+        });
+      }
+      document.querySelectorAll('[data-lang]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.lang = btn.dataset.lang;
+          playBeep(580);
+          saveState();
+          updateClock();
+          render();
+          openSettingsModal();
+        });
+      });
+      document.querySelectorAll('[data-theme]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          playBeep(540);
+          state.theme = btn.dataset.theme;
+          saveState();
+          applyTheme();
+          openSettingsModal();
+        });
+      });
+      document.getElementById('toggle-sound-setting').addEventListener('click', () => {
+        state.soundEnabled = !state.soundEnabled;
+        playBeep(520);
+        saveState();
+        openSettingsModal();
+      });
+      document.getElementById('toggle-clock-setting').addEventListener('click', () => {
+        playBeep(520);
+        state.clock24h = !state.clock24h;
+        saveState();
+        updateClock();
+        openSettingsModal();
+      });
+    }
+
+    function openAddAppModal() {
+      openModal(`
+        <div class="p-6 space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="text-lg font-bold text-white">Yeni Tətbiq</h3>
+            <button id="modal-close-btn" class="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs text-white/60 mb-1">Tətbiq adı</label>
+              <input id="new-app-name" type="text" placeholder="Məs: Plex, Kodi, Twitch" class="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/15 text-sm text-white focus:outline-none focus:border-white" />
+            </div>
+            <div>
+              <label class="block text-xs text-white/60 mb-1">Rəng</label>
+              <select id="new-app-color" class="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/15 text-sm text-white">
+                <option value="linear-gradient(135deg, #2563eb, #1e40af)">Mavi</option>
+                <option value="linear-gradient(135deg, #dc2626, #991b1b)">Qırmızı</option>
+                <option value="linear-gradient(135deg, #059669, #065f46)">Yaşıl</option>
+                <option value="linear-gradient(135deg, #7c3aed, #4c1d95)">Bənövşəyi</option>
+                <option value="linear-gradient(135deg, #d97706, #92400e)">Narıncı</option>
+              </select>
+            </div>
+          </div>
+          <div class="flex justify-end gap-2 pt-2">
+            <button id="modal-cancel-btn" class="px-4 py-2 rounded-full bg-white/10 text-xs font-semibold text-white">Ləğv et</button>
+            <button id="modal-save-app" class="px-5 py-2 rounded-full bg-white text-black font-bold text-xs">Əlavə et</button>
+          </div>
+        </div>
+      `);
+      document.getElementById('modal-close-btn').addEventListener('click', closeModal);
+      document.getElementById('modal-cancel-btn').addEventListener('click', closeModal);
+      document.getElementById('modal-save-app').addEventListener('click', () => {
+        const name = document.getElementById('new-app-name').value.trim();
+        if (!name) {
+          showToast('Tətbiq adını daxil edin');
+          return;
+        }
+        const bg = document.getElementById('new-app-color').value;
+        state.apps.push({
+          id: 'custom-' + Date.now(),
+          name,
+          bg,
+          text: '#ffffff',
+          style: 'icon',
+          icon: 'app-window',
+          label: name,
+          packageName: 'com.tv.custom.' + name.toLowerCase().replace(/\s+/g, '')
+        });
+        saveState();
+        closeModal();
+        playBeep(640);
+        showToast(`${name} əlavə edildi`);
+        render();
+      });
+    }
+
+    // ---------- Spatial D-Pad Navigation ----------
+    function moveFocus(direction) {
+      const focusables = Array.from(document.querySelectorAll('.focusable')).filter(el => el.offsetParent !== null);
+      if (!focusables.length) return;
+      const current = document.activeElement;
+      if (!focusables.includes(current)) {
+        const firstTile = document.querySelector('.tvos-tile') || focusables[0];
+        firstTile.focus();
+        playBeep(440, 0.02);
+        return;
+      }
+      const rect = current.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      let best = null;
+      let bestScore = Infinity;
+
+      for (const el of focusables) {
+        if (el === current) continue;
+        const r = el.getBoundingClientRect();
+        const ex = r.left + r.width / 2;
+        const ey = r.top + r.height / 2;
+        const dx = ex - cx;
+        const dy = ey - cy;
+
+        if (direction === 'ArrowRight' && dx <= 10) continue;
+        if (direction === 'ArrowLeft' && dx >= -10) continue;
+        if (direction === 'ArrowDown' && dy <= 10) continue;
+        if (direction === 'ArrowUp' && dy >= -10) continue;
+
+        const primary = (direction === 'ArrowLeft' || direction === 'ArrowRight') ? Math.abs(dx) : Math.abs(dy);
+        const secondary = (direction === 'ArrowLeft' || direction === 'ArrowRight') ? Math.abs(dy) : Math.abs(dx);
+        const score = primary + secondary * 2.2;
+        if (score < bestScore) {
+          bestScore = score;
+          best = el;
+        }
+      }
+      if (best) {
+        best.focus();
+        best.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        playBeep(480, 0.02);
+      }
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        document.getElementById('aerial-overlay').classList.add('hidden');
+        closeModal();
+        return;
+      }
+      if (!document.getElementById('modal-overlay').classList.contains('hidden')) return;
+      if (!document.getElementById('aerial-overlay').classList.contains('hidden')) return;
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        e.preventDefault();
+        moveFocus(e.key);
+      }
+    });
+
+    // ---------- Top Bar & Remote ----------
+    document.getElementById('btn-inputs').addEventListener('click', () => {
+      playBeep(520);
+      openInputsModal();
+    });
+    document.getElementById('btn-settings').addEventListener('click', () => {
+      playBeep(520);
+      openSettingsModal();
+    });
+    document.getElementById('btn-aerial').addEventListener('click', () => {
+      playBeep(560);
+      document.getElementById('aerial-overlay').classList.remove('hidden');
+    });
+    document.getElementById('aerial-overlay').addEventListener('click', () => {
+      document.getElementById('aerial-overlay').classList.add('hidden');
+    });
+    document.getElementById('btn-remote-toggle').addEventListener('click', () => {
+      playBeep(520);
+      state.remoteVisible = !state.remoteVisible;
+      document.getElementById('virtual-remote').classList.toggle('hidden', !state.remoteVisible);
+    });
+    document.getElementById('close-remote').addEventListener('click', () => {
+      state.remoteVisible = false;
+      document.getElementById('virtual-remote').classList.add('hidden');
+    });
+    document.querySelectorAll('.remote-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.key;
+        if (key === 'Enter') {
+          const active = document.activeElement;
+          if (active && active.classList.contains('focusable')) active.click();
+        } else {
+          moveFocus(key);
+        }
+      });
+    });
+    document.getElementById('remote-back').addEventListener('click', () => {
+      playBeep(380);
+      document.getElementById('aerial-overlay').classList.add('hidden');
+      closeModal();
+    });
+    document.getElementById('remote-home').addEventListener('click', () => {
+      playBeep(520);
+      document.getElementById('aerial-overlay').classList.add('hidden');
+      closeModal();
+      const first = document.querySelector('.tvos-tile');
+      if (first) first.focus();
+    });
+    document.getElementById('modal-overlay').addEventListener('click', (e) => {
+      if (e.target.id === 'modal-overlay') closeModal();
+    });
+
+    render();
+  </script>
+</body>
+</html>
